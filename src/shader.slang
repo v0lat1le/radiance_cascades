@@ -42,6 +42,10 @@ float4 main_fragment(VertexOutput input): SV_Target0 {
 
 GPU_ROOT(CascadeData, cascade_data);
 
+float4 merge_traces(float4 near, float4 far) {
+    return near + (1.0 - near.a)*far;
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void compute_trace(uint3 trace_coords: SV_DispatchThreadID) {
@@ -80,19 +84,12 @@ void compute_trace(uint3 trace_coords: SV_DispatchThreadID) {
         break;
     }
     const float step_count = cones_count*probe_spacing;
-    for (float step = 0; step <= step_count; step+=1.0) {
-        // TODO: break if out of bounds
+    float4 trace_value = float4(0.0);
+    for (float step = 0; step <= step_count; step += 1.0) {
         float4 sample_value = geometry[geometry_coords + int2(rint(sample_step*step))];
-        if (sample_value.a > 0.1) {
-            traces[trace_coords.xy] = sample_value;
-            return;  // TODO: integrate emission and transmission for translucent objects
-        }
+        trace_value = merge_traces(trace_value, sample_value);
     }
-    traces[trace_coords.xy] = float4(0.0);
-}
-
-float4 merge_traces(float4 near, float4 far) {
-    return near + (1.0 - near.a)*far;
+    traces[trace_coords.xy] = trace_value;
 }
 
 T load_strip<T : ITexelElement>(Texture2D<T> texture, uint2 coords, uint strip, uint2 strip_extents) {

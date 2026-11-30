@@ -32,6 +32,7 @@ namespace cascades {
         gpu::PSO* approximate_traces_pso;
         gpu::PSO* compute_cone_fluence_pso;
         gpu::PSO* accumulate_cone_fluence_pso;
+        gpu::PSO* blur_cone_fluence_pso;
     };
 
     Cascades* create_cascades(const CascadesInfo& info) {
@@ -103,6 +104,12 @@ namespace cascades {
             .threadgroup_size = {.x = 16, .y = 16, .z = 1}
         });
 
+        cascades->blur_cone_fluence_pso = gpu::create_compute_pso(info.device, {
+            .code = info.load_shader(info.user_data, "accumulate_cone_fluence"),
+            .entry_point = "blur_cone_fluence",
+            .threadgroup_size = {.x = 16, .y = 16, .z = 1}
+        });
+
         return cascades;
     }
 
@@ -168,7 +175,13 @@ namespace cascades {
                     gpu::Stage::compute,  gpu::Access::shader_read | gpu::Access::shader_write);
             }
         }
-        return cascades->cascades[0].cones_texture_slot;
+        gpu::GpuCpuRange<CascadeData> cascade_data = allocate_cascade_data(cascades->info);
+        cascade_data.cpu->texture_indices = cascades->cascades[0].cones_texture_slot | (cascades->cascades[1].cones_texture_slot << 8);
+        cascade_data.cpu->width1 = cascades->cascades[0].width;
+        cascade_data.cpu->height1 = cascades->cascades[0].rwidth;
+        bind_pso(commands, cascades->blur_cone_fluence_pso);
+        dispatch(commands, cascade_data.gpu, {.x = (cascades->cascades[0].width+15u)/16u, .y = (cascades->cascades[0].rwidth+15u)/16u, .z = 1u});
+        return cascades->cascades[1].cones_texture_slot;
     }
 
     void destroy_cascades(Cascades* cascades) {
@@ -182,6 +195,7 @@ namespace cascades {
         gpu::destroy_pso(cascades->approximate_traces_pso);
         gpu::destroy_pso(cascades->compute_cone_fluence_pso);
         gpu::destroy_pso(cascades->accumulate_cone_fluence_pso);
+        gpu::destroy_pso(cascades->blur_cone_fluence_pso);
 
         delete(cascades);
     }

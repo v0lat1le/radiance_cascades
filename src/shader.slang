@@ -30,14 +30,12 @@ float4 main_fragment(VertexOutput input): SV_Target0 {
     Texture2D<float3> cascade0 = gpu_texture<Texture2D<float3>>(cascade_index);
     SamplerState nearest = gpu_sampler(0);
 
+    float2 cascade0_size;
+    cascade0.GetDimensions(cascade0_size.x, cascade0_size.y);
+
     const float2 cascade0_extents = float2(cascade_data.width1, cascade_data.height1);
     const uint3 cascade0_coords = uint3(uint2(input.uv*cascade0_extents), 0);
-    const float3 fluenence = 0.5*cascade0.Load(cascade0_coords) + 0.125*(
-        cascade0.Load(cascade0_coords + int3(-1,0,0)) +  // TODO: out of bounds read
-        cascade0.Load(cascade0_coords + int3(1,0,0)) +
-        cascade0.Load(cascade0_coords + int3(0,-1,0)) +
-        cascade0.Load(cascade0_coords + int3(0,1,0)));
-
+    const float3 fluenence = cascade0.Load(cascade0_coords);
     const float4 sample_value = geometry.Sample(nearest, input.uv);
     return float4(sample_value.rgb + (1.0-sample_value.a)*fluenence, sample_value.a);
 }
@@ -223,7 +221,7 @@ void accumulate_cone_fluence(uint3 cone_coords: SV_DispatchThreadID) {
             next_cone0 + merge_trace_cone(scale_trace(cone_angles.x, merge_traces(trace0, next_trace0)), next_cone01) +
             next_cone1 + merge_trace_cone(scale_trace(cone_angles.y, merge_traces(trace1, next_trace1)), next_cone10));
     }
-    if (direction == 0) {  // TODO: should be a separate shader?
+    if (direction == 0) {
         cones[cone_coords.xy] = cone_fluence;
         return;
     }
@@ -247,4 +245,23 @@ void accumulate_cone_fluence(uint3 cone_coords: SV_DispatchThreadID) {
             cones[uint2(cone_coords.y, cones_extents.x-cone_coords.x)] += cone_fluence;
             return;
     }
+}
+
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void blur_cone_fluence(uint3 cone_coords: SV_DispatchThreadID) {
+    const uint in_cones_index = (cascade_data.texture_indices) & 0xFF;
+    const uint out_cones_index = (cascade_data.texture_indices >> 8) & 0xFF;
+    Texture2D<float3> in_cones = gpu_texture<Texture2D<float3>>(in_cones_index);
+    RWTexture2D<float3> out_cones = gpu_texture<RWTexture2D<float3>>(out_cones_index);
+
+    if (cone_coords.x >= cascade_data.width1 | cone_coords.y >= cascade_data.height1) {
+        return;
+    }
+
+    out_cones[cone_coords.xy] = 0.5*in_cones.Load(uint3(cone_coords.xy, 0)) + 0.125*(
+        ((cone_coords.x+1 < cascade_data.width1) ? in_cones.Load(uint3(cone_coords.x+1, cone_coords.y, 0)) : float3(0.0)) +
+        ((cone_coords.x > 0) ? in_cones.Load(uint3(cone_coords.x-1, cone_coords.y, 0)) : float3(0.0)) +
+        ((cone_coords.y+1 < cascade_data.height1) ? in_cones.Load(uint3(cone_coords.x, cone_coords.y+1, 0)) : float3(0.0)) +
+        ((cone_coords.y > 0) ? in_cones.Load(uint3(cone_coords.x, cone_coords.y-1, 0)) : float3(0.0)));
 }

@@ -154,7 +154,7 @@ int main() {
         .texture_heap_offset = 0,
         .texture_descriptor_heap = texture_descriptor_heap,
         .texture_slot = 0,
-        .shader = read_file("shaders/shader" SHADER_EXTENSION)
+        .shader = read_file("shaders/cascades" SHADER_EXTENSION)
     };
     
     gpu::TextureDesc texture_desc{
@@ -205,9 +205,10 @@ int main() {
         gpu::submit(device, {.commands = {texture_commands}, .completion = latest_completion});
     }
 
+    auto main_shader = read_file("shaders/main" SHADER_EXTENSION);
     gpu::PSO* render_cascades_pso = create_graphics_pso(device, {
-        .vertex = {.code = {user_data.shader.data(), user_data.shader.size()}, .entry_point = "main_vertex"},
-        .fragment = {.code = {user_data.shader.data(), user_data.shader.size()}, .entry_point = "main_fragment"},
+        .vertex = {.code = {main_shader.data(), main_shader.size()}, .entry_point = "main_vertex"},
+        .fragment = {.code = {main_shader.data(), main_shader.size()}, .entry_point = "main_fragment"},
         .color_targets = { { .format = gpu::Format::bgra8_srgb } }
     });
     gpu::write_sampler_descriptor(sampler_descriptor_heap, 0, {
